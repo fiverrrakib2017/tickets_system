@@ -249,7 +249,7 @@ if (isset($_GET['update_user']) && $_SERVER['REQUEST_METHOD'] === 'POST') {
         /*----------- Log User Activity -----------*/
         $log_desc = "Update user: '$username' (Full Name: '$fullname', Role: $role, ID: $user_id)";
         if (function_exists('system_log')) {
-            system_log($con, 'INSERT', $log_desc);
+            system_log($con, 'UPDATE', $log_desc);
         }
         echo json_encode([
             'success' => true,

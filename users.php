@@ -190,7 +190,7 @@ error_reporting(E_ALL);
                                                         </td>
 
                                                         <td class="text-center">
-                                                            <button type="button" name="edit_button" class="btn-sm btn btn-info" data-id="<?= (int)$row['id']; ?>"><i class="fas fa-edit"></i></button>
+                                                            <!-- <button type="button" name="edit_button" class="btn-sm btn btn-info" data-id="<?= (int)$row['id']; ?>"><i class="fas fa-edit"></i></button> -->
     
                                                             <a href="user_delete.php?id=<?= (int)$row['id']; ?>" 
                                                             class="btn btn-sm btn-danger"

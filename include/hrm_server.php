@@ -71,14 +71,16 @@ if (isset($_GET['get_all_department']) && $_SERVER['REQUEST_METHOD'] == 'GET') {
     exit;
 }
 
+/*----------- Add Department Script ------------------*/
 if (isset($_GET['add_department']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
     $errors = [];
     $department_name = isset($_POST["department_name"]) ? trim($_POST["department_name"]) : '';
     
     /* Validate Department Name */
     if (empty($department_name)) {
-        $errors['department_name'] = "Departmnet Name is required.";
+        $errors['department_name'] = "Department Name is required.";
     }
+
     /* If validation errors exist, return errors */
     if (!empty($errors)) {
         echo json_encode([
@@ -87,13 +89,37 @@ if (isset($_GET['add_department']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
         ]);
         exit;
     }
-    /*Insert query*/
+
+    /* Check if department name already exists */
+    $stmt_check = $con->prepare("SELECT id FROM department WHERE department_name = ? LIMIT 1");
+    $stmt_check->bind_param("s", $department_name);
+    $stmt_check->execute();
+    $stmt_check->store_result();
+
+    if ($stmt_check->num_rows > 0) {
+        $stmt_check->close();
+        echo json_encode([
+            'success' => false,
+            'message' => 'Department Name already exists!',
+        ]);
+        exit();
+    }
+    $stmt_check->close();
+
+    /* Insert query using Prepared Statement */
     $stmt = $con->prepare("INSERT INTO department (`department_name`) VALUES (?)");
     $stmt->bind_param('s', $department_name);
 
     $result = $stmt->execute();
+    $department_id = $stmt->insert_id;
+    $stmt->close();
 
     if ($result) {
+        /*----------- Log User Activity -----------*/
+        $log_desc = "Added new Department: '$department_name' (ID: $department_id)";
+        if (function_exists('system_log')) {
+            system_log($con, 'INSERT', $log_desc);
+        }
         echo json_encode([
             'success' => true,
             'message' => 'Department Added Successfully!',
@@ -101,11 +127,11 @@ if (isset($_GET['add_department']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
     } else {
         echo json_encode([
             'success' => false,
-            'error' => 'Error: ' . $stmt->error,
+            'error' => 'Error: ' . $con->error,
         ]);
     }
 
-    $stmt->close();
+    exit;
 }
 
 if (isset($_GET['get_department']) && $_SERVER['REQUEST_METHOD'] == 'GET') {
@@ -137,45 +163,100 @@ if (isset($_GET['get_department']) && $_SERVER['REQUEST_METHOD'] == 'GET') {
     echo json_encode($response);
     exit;
 }
+/*----------- Update Department Script ------------------*/
 if (isset($_GET['update_department']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
-    $department_id = $_POST['id'];
-    $department_name = $_POST['department_name'];
+    $department_id   = intval($_POST['id'] ?? 0);
+    $department_name = trim($_POST['department_name'] ?? '');
 
-    /* Prepare an SQL statement*/
-    $stmt = $con->prepare("UPDATE `department` SET department_name = ? WHERE id = ?");
-
-    /* Bind parameters*/
-    $stmt->bind_param("si", $department_name, $department_id);
-
-    /* Execute the statement*/
-    if ($stmt->execute()) {
-        $response = array("success" => true, "message" => "Update Successfully");
-    } else {
-        $response = array("success" => false, "message" => "Error: " . $stmt->error);
+    /* ---------- Validation ---------- */
+    if ($department_id <= 0) {
+        echo json_encode(["success" => false, "message" => "Invalid Department ID"]);
+        exit;
+    }
+    if (empty($department_name)) {
+        echo json_encode(["success" => false, "message" => "Department name is required"]);
+        exit;
     }
 
-    // Close the statement
-    $stmt->close();
+    /* ---------- Fetch Old Department Name for Diff Logging ---------- */
+    $old_name = "";
+    $stmt_old = $con->prepare("SELECT department_name FROM department WHERE id = ? LIMIT 1");
+    $stmt_old->bind_param("i", $department_id);
+    $stmt_old->execute();
+    $res_old = $stmt_old->get_result();
+    if ($res_old->num_rows > 0) {
+        $old_name = $res_old->fetch_assoc()['department_name'] ?? '';
+    }
+    $stmt_old->close();
 
-    /* Close the database connection*/
-    $con->close();
+    /* ---------- Check if department name already exists (excluding current ID) ---------- */
+    $stmt_chk = $con->prepare("SELECT id FROM department WHERE department_name = ? AND id != ? LIMIT 1");
+    $stmt_chk->bind_param("si", $department_name, $department_id);
+    $stmt_chk->execute();
+    $stmt_chk->store_result();
+    if ($stmt_chk->num_rows > 0) {
+        $stmt_chk->close();
+        echo json_encode(["success" => false, "message" => "Department Name already exists!"]);
+        exit;
+    }
+    $stmt_chk->close();
 
-    /*Return the response as JSON*/
+    /* ---------- Update Statement ---------- */
+    $stmt = $con->prepare("UPDATE `department` SET department_name = ? WHERE id = ?");
+    $stmt->bind_param("si", $department_name, $department_id);
+
+    if ($stmt->execute()) {
+        $stmt->close();
+
+        /*----------- Log User Activity with Changes (Diff) -----------*/
+        $log_desc = "Updated Department ID: $department_id (Name changed from '$old_name' to '$department_name')";
+        if (function_exists('system_log')) {
+            system_log($con, 'UPDATE', $log_desc);
+        }
+
+        $response = array("success" => true, "message" => "Update Successfully");
+    } else {
+        $stmt->close();
+        $response = array("success" => false, "message" => "Error: " . $con->error);
+    }
+
     echo json_encode($response);
     exit;
 }
-if (isset($_POST['delete_data']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
-    $id = intval($_POST['id']);
 
-    /*Prepare the SQL statement*/
+/*----------- Delete Department Script ------------------*/
+if (isset($_POST['delete_data']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
+    $id = intval($_POST['id'] ?? 0);
+
+    if ($id <= 0) {
+        echo json_encode(["success" => false, "message" => "Invalid Department ID!"]);
+        exit;
+    }
+
+    /* ---------- Fetch Department Name Before Delete for Logging ---------- */
+    $department_name = "Unknown";
+    $stmt_chk = $con->prepare("SELECT department_name FROM department WHERE id = ? LIMIT 1");
+    $stmt_chk->bind_param("i", $id);
+    $stmt_chk->execute();
+    $res_chk = $stmt_chk->get_result();
+    if ($res_chk->num_rows > 0) {
+        $department_name = $res_chk->fetch_assoc()['department_name'] ?? 'Unknown';
+    }
+    $stmt_chk->close();
+
+    /* ---------- Prepare Delete Statement ---------- */
     $stmt = $con->prepare("DELETE FROM department WHERE id = ?");
     $stmt->bind_param("i", $id);
 
-    // Execute the statement
     if ($stmt->execute()) {
         if ($stmt->affected_rows > 0) {
-            $response = array("success" => true, "message" => "Record deleted successfully!");
+            /*----------- Log User Activity -----------*/
+            $log_desc = "Deleted Department ID: $id (Name: '$department_name')";
+            if (function_exists('system_log')) {
+                system_log($con, 'DELETE', $log_desc);
+            } 
 
+            $response = array("success" => true, "message" => "Record deleted successfully!");
         } else {
             $response = array("success" => false, "message" => "No record found with the provided ID!");
         }
@@ -183,11 +264,8 @@ if (isset($_POST['delete_data']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
         $response = array("success" => false, "message" => "Error executing query: " . $stmt->error);
     }
 
-    /*Close the statement and connection*/
     $stmt->close();
-    $con->close();
 
-    /* Return the response as JSON*/
     echo json_encode($response);
     exit;
 }

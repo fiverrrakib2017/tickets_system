@@ -274,6 +274,10 @@ if (isset($_GET['add_customer_data']) && $_SERVER['REQUEST_METHOD'] == 'POST') {
     /*-------- Validate Password Name ---------*/
     __validate_input($customer_password, 'Customer Password');
 
+    /* -------- Check username Customer Table exists -------- */
+    if (is_unique_column($con, 'customers', 'username', $customer_username) === true) {
+        exit(json_encode(['success'=>false,'message'=>'Username already exists']));
+    }
     /* -------- Check username exists -------- */
     if (is_unique_column($con, 'users', 'username', $customer_username) === true) {
         exit(json_encode(['success'=>false,'message'=>'Username already exists']));
